@@ -16,6 +16,7 @@ from onyx.db.llm import update_default_contextual_model
 from onyx.db.llm import upsert_llm_provider
 from onyx.db.models import IndexModelStatus
 from onyx.db.search_settings import create_search_settings
+from onyx.db.search_settings import get_secondary_search_settings
 from onyx.db.swap_index import check_and_perform_index_swap
 from onyx.indexing.indexing_pipeline import IndexingPipelineResult
 from onyx.indexing.indexing_pipeline import run_indexing_pipeline
@@ -23,6 +24,7 @@ from onyx.server.manage.llm.models import LLMProviderUpsertRequest
 from onyx.server.manage.llm.models import ModelConfigurationUpsertRequest
 from onyx.server.manage.search_settings import set_new_search_settings
 from onyx.server.manage.search_settings import update_saved_search_settings
+from shared_configs.configs import ALT_INDEX_SUFFIX
 
 
 TEST_CONTEXTUAL_RAG_LLM_NAME = "test-contextual-model"
@@ -304,3 +306,82 @@ def test_indexing_pipeline_skips_llm_when_contextual_rag_disabled(
     _run_indexing_pipeline_with_mocks(mock_get_llm, mock_index_handler, db_session)
 
     mock_get_llm.assert_not_called()
+
+
+@patch("onyx.server.manage.search_settings.get_all_document_indices")
+def test_set_new_search_settings_lowercases_generated_index_name(
+    mock_get_all_doc_indices: MagicMock,
+    baseline_search_settings: None,  # noqa: ARG001
+    db_session: Session,
+) -> None:
+    mock_document_index = MagicMock()
+    mock_get_all_doc_indices.return_value = [mock_document_index]
+
+    set_new_search_settings(
+        search_settings_new=SearchSettingsCreationRequest(
+            model_name="AITeamVN/Vietnamese_Embedding",
+            model_dim=1024,
+            normalize=True,
+            query_prefix="",
+            passage_prefix="",
+            provider_type=None,
+            index_name=None,
+            multipass_indexing=False,
+            embedding_precision=EmbeddingPrecision.FLOAT,
+            reduced_dimension=None,
+            enable_contextual_rag=False,
+            contextual_rag_llm_name=None,
+            contextual_rag_llm_provider=None,
+        ),
+        _=MagicMock(),
+        db_session=db_session,
+    )
+
+    generated_search_settings = get_secondary_search_settings(db_session)
+    assert generated_search_settings is not None
+
+    assert (
+        generated_search_settings.index_name
+        == "danswer_chunk_aiteamvn_vietnamese_embedding"
+    )
+    assert generated_search_settings.index_name == (
+        generated_search_settings.index_name.lower()
+    )
+
+
+@patch("onyx.server.manage.search_settings.get_all_document_indices")
+def test_set_new_search_settings_lowercases_generated_alt_index_name(
+    mock_get_all_doc_indices: MagicMock,
+    baseline_search_settings: None,  # noqa: ARG001
+    db_session: Session,
+) -> None:
+    mock_document_index = MagicMock()
+    mock_get_all_doc_indices.return_value = [mock_document_index]
+
+    set_new_search_settings(
+        search_settings_new=SearchSettingsCreationRequest(
+            model_name="test-embedding-model",
+            model_dim=768,
+            normalize=True,
+            query_prefix="",
+            passage_prefix="",
+            provider_type=None,
+            index_name=None,
+            multipass_indexing=False,
+            embedding_precision=EmbeddingPrecision.FLOAT,
+            reduced_dimension=None,
+            enable_contextual_rag=False,
+            contextual_rag_llm_name=None,
+            contextual_rag_llm_provider=None,
+        ),
+        _=MagicMock(),
+        db_session=db_session,
+    )
+
+    generated_search_settings = get_secondary_search_settings(db_session)
+    assert generated_search_settings is not None
+
+    assert generated_search_settings.index_name.endswith(ALT_INDEX_SUFFIX)
+    assert generated_search_settings.index_name == (
+        generated_search_settings.index_name.lower()
+    )
